@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Feather</title>
+<meta name="description" content="羽ばたいて進む、ふわふわ3Dリズムゲーム。PCブラウザ（キーボード）専用。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M50 6C30 8 14 24 12 46l-4 12 6-6c22-2 36-18 38-40z' fill='%23b6f0ff' stroke='%237bb7e6' stroke-width='3'/%3E%3Cpath d='M14 50L44 16' stroke='%237bb7e6' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<!-- タイトル -->
+<section id="title" class="screen active">
+  <div class="logo">
+    <svg class="logo-feather" viewBox="0 0 64 64" aria-hidden="true"><path d="M50 6C30 8 14 24 12 46l-4 12 6-6c22-2 36-18 38-40z" fill="#c9f3ff" stroke="#8cc4ee" stroke-width="3" stroke-linejoin="round"/><path d="M14 50L44 16" stroke="#8cc4ee" stroke-width="3" stroke-linecap="round"/></svg>
+    <h1><span class="l1">Super</span><span class="l2">Feather</span></h1>
+    <p class="sub">スーパーフェザー</p>
+  </div>
+  <div class="title-foot">
+    <button class="press" id="btn-start">クリック または Enter でスタート</button>
+    <p class="pc-only" id="pc-note">PCブラウザ（キーボード）専用のゲームです</p>
+  </div>
+</section>
+
+<!-- 曲選択 -->
+<section id="select" class="screen">
+  <header class="sel-head">
+    <h2>曲をえらぶ</h2>
+    <div class="sel-tools">
+      <button class="chip" id="btn-howto">あそびかた</button>
+      <button class="chip" id="btn-settings">せってい</button>
+      <label class="chip file">譜面ファイルを読み込む<input type="file" id="file-chart" accept=".json,.mp3,.ogg,.wav,.m4a" multiple hidden></label>
+      <button class="chip" id="btn-title">タイトルへ</button>
+    </div>
+  </header>
+  <div class="sel-body">
+    <ul id="song-list" class="song-list"></ul>
+    <div class="song-detail">
+      <div class="jacket" id="d-jacket"><span id="d-jacket-ch">♪</span></div>
+      <h3 id="d-title">-</h3>
+      <p id="d-artist" class="artist">-</p>
+      <p id="d-bpm" class="bpm">BPM -</p>
+      <div class="diffs" id="d-diffs"></div>
+      <div class="best" id="d-best"></div>
+      <button class="go" id="btn-play">あそぶ！ <small>Enter</small></button>
+      <p class="hint">↑↓ 曲 / ←→ 難易度 / Enter 決定 / Esc もどる</p>
+    </div>
+  </div>
+</section>
+
+<!-- プレイ中HUD -->
+<section id="hud" class="screen">
+  <div class="hud-top">
+    <div class="hud-song"><span id="h-diff" class="badge">NORMAL 5</span><span id="h-title">-</span></div>
+    <div class="hud-dist">
+      <div class="dist-label"><span>きょり</span><b id="h-dist">0.0</b><span>m</span></div>
+      <div class="dist-bar"><div class="dist-fill" id="h-dist-fill"></div><div class="dist-clear" title="CLEAR"></div><svg class="dist-bird" id="h-dist-bird" viewBox="0 0 20 20"><circle cx="10" cy="11" r="7" fill="#fff" stroke="#f3a6c0" stroke-width="2"/><circle cx="12.5" cy="9.5" r="1.4" fill="#333"/><path d="M16 11l3 1-3 1z" fill="#ffb347"/></svg></div>
+    </div>
+    <div class="hud-score"><small>SCORE</small><b id="h-score">0</b></div>
+  </div>
+  <div id="judge" class="judge"></div>
+  <div id="combo" class="combo"></div>
+  <div class="hud-charge">
+    <div class="charge-label">CHARGE <b id="h-charge">0</b></div>
+    <div class="charge-bar"><div class="charge-fill" id="h-charge-fill"></div></div>
+  </div>
+  <div id="auto-badge" class="auto-badge" hidden>AUTO PLAY</div>
+  <div id="countdown" class="countdown"></div>
+</section>
+
+<!-- ポーズ -->
+<section id="pause" class="modal">
+  <div class="card">
+    <h2>ポーズ</h2>
+    <button class="menu-btn" data-act="resume">つづける <small>Esc</small></button>
+    <button class="menu-btn" data-act="retry">やりなおす <small>R</small></button>
+    <button class="menu-btn" data-act="quit">曲選択へ <small>Q</small></button>
+  </div>
+</section>
+
+<!-- リザルト -->
+<section id="result" class="screen">
+  <div class="res-card">
+    <p class="res-song" id="r-song">-</p>
+    <div class="res-main">
+      <div class="res-left">
+        <div id="r-clear" class="res-clear">CLEAR!</div>
+        <div id="r-badge" class="res-badge"></div>
+        <div class="res-rank" id="r-rank">S</div>
+        <div class="res-score" id="r-score">0</div>
+        <div class="res-new" id="r-new" hidden>NEW RECORD!</div>
+      </div>
+      <div class="res-right">
+        <ul class="res-judges">
+          <li class="j-pp"><span>PERFECT+</span><b id="r-pp">0</b></li>
+          <li class="j-p"><span>PERFECT</span><b id="r-p">0</b></li>
+          <li class="j-gr"><span>GREAT</span><b id="r-gr">0</b></li>
+          <li class="j-gd"><span>GOOD</span><b id="r-gd">0</b></li>
+          <li class="j-ms"><span>MISS</span><b id="r-ms">0</b></li>
+        </ul>
+        <p class="res-row"><span>MAX COMBO</span><b id="r-combo">0</b></p>
+        <p class="res-row"><span>きょり</span><b id="r-dist">0 m</b></p>
+        <p class="res-row"><span>FAST / SLOW</span><b id="r-fs">0 / 0</b></p>
+      </div>
+    </div>
+    <div class="res-btns">
+      <button class="menu-btn" id="btn-retry">もういちど <small>R</small></button>
+      <button class="menu-btn primary" id="btn-back">曲選択へ <small>Enter</small></button>
+    </div>
+  </div>
+</section>
+
+<!-- 設定 -->
+<section id="settings" class="modal">
+  <div class="card wide">
+    <h2>せってい</h2>
+    <label class="row">ノーツの速さ <output id="o-speed">5.0</output><input type="range" id="s-speed" min="1" max="10" step="0.5"></label>
+    <label class="row">タイミング調整（ms） <output id="o-offset">0</output><input type="range" id="s-offset" min="-200" max="200" step="5"></label>
+    <p class="note">ノーツが早く来るように感じたら＋、遅く感じたら−にします。</p>
+    <label class="row">曲の音量 <output id="o-bgm">80</output><input type="range" id="s-bgm" min="0" max="100" step="5"></label>
+    <label class="row">タップ音の音量 <output id="o-se">60</output><input type="range" id="s-se" min="0" max="100" step="5"></label>
+    <label class="row check"><input type="checkbox" id="s-auto"> オートプレイ（記録は保存されません）</label>
+    <button class="menu-btn primary" data-close>とじる</button>
+  </div>
+</section>
+
+<!-- あそびかた -->
+<section id="howto" class="modal">
+  <div class="card wide howto">
+    <h2>あそびかた</h2>
+    <div class="keys">
+      <div class="krow"><kbd class="k-up">D</kbd><span>左の羽・上</span><span class="sp"></span><span>右の羽・上</span><kbd class="k-up">K</kbd></div>
+      <div class="krow"><kbd>F</kbd><span>左の羽・下</span><span class="sp"></span><span>右の羽・下</span><kbd>J</kbd></div>
+      <div class="krow mid"><kbd class="k-flap">G</kbd><span>左ではばたく</span><span class="sp"></span><span>右ではばたく</span><kbd class="k-flap">H</kbd></div>
+    </div>
+    <ul class="notes-help">
+      <li><i class="n-tap"></i><b>タップ</b> 上から飛んでくる。タイミングよく押す。</li>
+      <li><i class="n-long"></i><b>ロング</b> 上から。押して、終わりまで離さない。</li>
+      <li><i class="n-drag"></i><b>ドラッグ</b> 下から。キーを押しっぱなしでもOK。</li>
+      <li><i class="n-flap"></i><b>はばたき</b> 真上から。叩くとためた<b>チャージ</b>で前へ進む！</li>
+    </ul>
+    <p>よい判定ほどチャージがたまります。曲が終わるまでに<b>理論値の60%</b>のきょりを進めばクリア！ コンボはGREAT以上でつながります。</p>
+    <p class="judges-line"><span class="t-pp">PERFECT+</span> ±25ms <span class="t-p">PERFECT</span> ±40ms <span class="t-gr">GREAT</span> ±80ms <span class="t-gd">GOOD</span> ±100ms</p>
+    <button class="menu-btn primary" data-close>とじる</button>
+  </div>
+</section>
+
+<div id="loading" class="loading" hidden><div class="spinner"></div><p>よみこみ中…</p></div>
+<div id="toast" class="toast"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
