@@ -1,6 +1,6 @@
-import { Stage } from './scene.js';
-import { AudioEngine } from './audio.js';
-import { Play, readChart, rankOf, DIFFS, JUDGES, MISS, CLEAR_RATE } from './game.js';
+import { Stage, FLAP_SPEED } from './scene.js?v=2';
+import { AudioEngine } from './audio.js?v=2';
+import { Play, readChart, rankOf, DIFFS, JUDGES, MISS, CLEAR_RATE } from './game.js?v=2';
 
 const $ = (s) => document.querySelector(s);
 const KEYMAP = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3, KeyG: 4, KeyH: 5 };
@@ -226,13 +226,14 @@ function updateHud(g, force) {
 
 function visibleNotes(g, now) {
   const list = [];
-  const ahead = 16 / g.speed;
+  const ahead = 16 / (g.speed * FLAP_SPEED);
   const notes = g.play.notes;
   while (g.drawFrom < notes.length && notes[g.drawFrom].done && (notes[g.drawFrom].end || notes[g.drawFrom].t) < now - 500) g.drawFrom++;
   for (let i = g.drawFrom; i < notes.length; i++) {
     const n = notes[i];
     if (n.t > now + ahead) break;
     if (n.done) continue;
+    if (n.type !== 'flap' && n.t > now + ahead * FLAP_SPEED) continue;
     list.push(n);
   }
   return list;

@@ -4,17 +4,18 @@ import * as THREE from 'three';
 export const LANE_KEYS = ['D', 'F', 'J', 'K', 'G', 'H'];
 // レーン 0=左上 1=左下 2=右下 3=右上 4=左はばたき 5=右はばたき
 const RECEPTOR = [
-  new THREE.Vector3(-3.85, 1.3, 0.45),
-  new THREE.Vector3(-2.55, -1.45, 0.45),
-  new THREE.Vector3(2.55, -1.45, 0.45),
-  new THREE.Vector3(3.85, 1.3, 0.45),
-  new THREE.Vector3(-2.45, 2.95, 0.4),
-  new THREE.Vector3(2.45, 2.95, 0.4),
+  new THREE.Vector3(-3.85, 1.3, 0.75),
+  new THREE.Vector3(-2.55, -1.45, 0.75),
+  new THREE.Vector3(2.55, -1.45, 0.75),
+  new THREE.Vector3(3.85, 1.3, 0.75),
+  new THREE.Vector3(-2.45, 2.95, 0.7),
+  new THREE.Vector3(2.45, 2.95, 0.7),
 ];
 // ノーツが飛んでくる向き（判定位置から見た方向）
-const DIR_TOP = [[-0.55, 1, -0.3], [-1, 0.5, -0.3], [1, 0.5, -0.3], [0.55, 1, -0.3]].map(v => new THREE.Vector3(...v).normalize());
-const DIR_BOTTOM = [[-1, -0.35, -0.3], [-0.55, -1, -0.3], [0.55, -1, -0.3], [1, -0.35, -0.3]].map(v => new THREE.Vector3(...v).normalize());
-const DIR_FLAP = new THREE.Vector3(0, 1, -0.12).normalize();
+const DIR_TOP = [[-0.55, 1, 0.22], [-1, 0.5, 0.22], [1, 0.5, 0.22], [0.55, 1, 0.22]].map(v => new THREE.Vector3(...v).normalize());
+const DIR_BOTTOM = [[-1, -0.35, 0.22], [-0.55, -1, 0.22], [0.55, -1, 0.22], [1, -0.35, 0.22]].map(v => new THREE.Vector3(...v).normalize());
+const DIR_FLAP = new THREE.Vector3(0, 1, 0.05).normalize();
+export const FLAP_SPEED = 0.6; // はばたきノーツは他より遅く落ちてくる
 
 const COLORS = {
   tap: 0x9fd6ff, drag: 0xffcf9e, long: 0xffb6d5, flap: 0xa9f0e8,
@@ -70,17 +71,78 @@ function flapCurve(sign) {
   ]);
 }
 
-function wingShape() {
+// 1枚の羽根（肩から -x 方向へ伸びる、先の丸い細長い形）
+function featherShape(L, W) {
   const s = new THREE.Shape();
-  s.moveTo(0, 0.95);
-  s.bezierCurveTo(-0.8, 1.7, -1.9, 2.45, -2.95, 2.4);
-  s.bezierCurveTo(-4.05, 2.35, -4.45, 1.85, -4.35, 1.0);
-  s.bezierCurveTo(-4.3, 0.4, -3.75, 0.2, -3.1, 0.3);
-  s.bezierCurveTo(-3.3, -0.25, -3.35, -0.8, -2.75, -1.05);
-  s.bezierCurveTo(-3.0, -1.9, -2.3, -2.55, -1.1, -2.45);
-  s.bezierCurveTo(-0.5, -2.4, -0.1, -2.0, 0, -1.3);
-  s.lineTo(0, 0.95);
+  const w0 = W * 0.4;
+  s.moveTo(0, -w0);
+  s.bezierCurveTo(-L * 0.35, -W, -L * 0.72, -W, -L * 0.9, -W * 0.6);
+  s.quadraticCurveTo(-L * 1.04, 0, -L * 0.9, W * 0.6);
+  s.bezierCurveTo(-L * 0.72, W, -L * 0.35, W, 0, w0);
+  s.lineTo(0, -w0);
   return s;
+}
+
+const WING_FEATHERS = [
+  // 角度(度, 上が正), 長さ, 幅, 色  上の羽根ほど空色、下の羽根ほど桃色
+  [50, 3.6, 0.5, 0xe2f3ff], [36, 4.35, 0.56, 0xeaf6ff], [22, 4.6, 0.58, 0xf4faff], [8, 4.3, 0.56, 0xffffff],
+  [-8, 3.7, 0.54, 0xffffff], [-24, 3.25, 0.52, 0xfff4f9], [-40, 2.95, 0.5, 0xffebf4], [-56, 2.55, 0.46, 0xffe3ef],
+];
+let wingParts = null;
+function buildWing() {
+  if (!wingParts) {
+    const edge = new THREE.LineBasicMaterial({ color: 0xd2c2e6 });
+    wingParts = {
+      edge,
+      feathers: WING_FEATHERS.map(([deg, L, W, color]) => {
+        const shape = featherShape(L, W);
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 3, curveSegments: 20 });
+        const line = new THREE.BufferGeometry().setFromPoints(shape.getPoints(30).map(p => new THREE.Vector3(p.x, p.y, 0.11)));
+        // 羽軸（まんなかの線）
+        const shaft = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.2, 0, 0.115), new THREE.Vector3(-L * 0.85, 0, 0.115)]);
+        return { deg, geo, line, shaft, mat: toon(color) };
+      }),
+      covert: (() => {
+        const s = new THREE.Shape();
+        s.absellipse(-1.15, 0.2, 1.55, 1.2, 0, Math.PI * 2, false, -0.25);
+        return new THREE.ExtrudeGeometry(s, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 4, curveSegments: 32 });
+      })(),
+      covertMat: toon(0xfffbfd),
+      scallop: new THREE.CircleGeometry(0.36, 24),
+      scallopMat: toon(0xfff6fa),
+      spotMat: new THREE.MeshBasicMaterial({ color: 0xe7dbf7, side: THREE.DoubleSide }),
+      spot: new THREE.CircleGeometry(1, 28),
+    };
+  }
+  const P = wingParts;
+  const g = new THREE.Group();
+  P.feathers.forEach((f, i) => {
+    const holder = new THREE.Group();
+    holder.rotation.z = -THREE.MathUtils.degToRad(f.deg);
+    holder.position.z = i * 0.014;
+    const m = new THREE.Mesh(f.geo, f.mat);
+    m.position.x = -0.25;
+    m.add(new THREE.LineLoop(f.line, P.edge), new THREE.Line(f.shaft, P.edge));
+    holder.add(m);
+    g.add(holder);
+  });
+  // 肩の雨おおい羽（丸いふくらみ）と、ふちのうろこ模様
+  const covert = new THREE.Mesh(P.covert, P.covertMat);
+  covert.position.z = 0.16;
+  g.add(covert);
+  for (let k = 0; k < 6; k++) {
+    const a = THREE.MathUtils.degToRad(70 - k * 34);
+    const sc = new THREE.Mesh(P.scallop, P.scallopMat);
+    sc.position.set(-1.15 - Math.cos(a) * 1.35, 0.2 + Math.sin(a) * 1.0, 0.33);
+    g.add(sc);
+  }
+  // 模様（左右とも同じ位置に出る）
+  for (const [x, y, r] of [[-1.35, 0.55, 0.3], [-0.75, -0.2, 0.18], [-1.75, -0.15, 0.13]]) {
+    const d = new THREE.Mesh(P.spot, P.spotMat);
+    d.scale.setScalar(r); d.position.set(x, y, 0.34);
+    g.add(d);
+  }
+  return g;
 }
 
 export class Stage {
@@ -200,11 +262,16 @@ export class Stage {
       e.lookAt(e.position.clone().multiplyScalar(2));
       bird.add(e); this.eyes.push(e);
     }
-    // ほっぺ
-    const cheekMat = new THREE.MeshBasicMaterial({ color: 0xffb3c9, transparent: true, opacity: 0.85 });
-    for (const s of [-1, 1]) {
-      const c = new THREE.Mesh(new THREE.CircleGeometry(0.15, 20), cheekMat);
-      c.position.set(0.62 * s, -0.05, 0.86); c.lookAt(c.position.clone().multiplyScalar(2)); c.scale.set(1.3, 0.85, 1);
+    // ほっぺ（体の表面に沿った平たい楕円。体にめり込んで欠けないよう少し外に出す）
+    const cheekMat = new THREE.MeshBasicMaterial({ color: 0xffb3c9 });
+    for (const sd of [-1, 1]) {
+      const c = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 12), cheekMat);
+      const n = new THREE.Vector3(0.6 * sd, -0.06, 0.83).normalize();
+      // 体は半径1.15の球を (1, 0.97, 0.92) に縮めたもの → 表面の点
+      const surf = new THREE.Vector3(n.x * 1.15, n.y * 1.115, n.z * 1.058);
+      c.position.copy(surf).addScaledVector(n, 0.015);
+      c.lookAt(surf.clone().addScaledVector(n, 2));
+      c.scale.set(1.35, 0.85, 0.3);
       bird.add(c);
     }
     // くちばし
@@ -225,27 +292,15 @@ export class Stage {
       const f = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), toon(0xffb85c));
       f.scale.set(1, 0.5, 1.4); f.position.set(0.3 * s, -1.12, 0.35); bird.add(f);
     }
-    // 翼（モックの形）
-    const shape = wingShape();
-    const wingGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 4, curveSegments: 28 });
-    wingGeo.translate(0, 0, -0.08);
-    const wingMat = toon(0xfdfaff);
-    const edgeMat = new THREE.LineBasicMaterial({ color: 0xc9b6dc });
+    // 翼：肩から羽根を扇状に重ねた鳥の翼。左翼を作り、右翼は鏡に映して同じ模様にする
     this.wings = [];
-    for (const s of [-1, 1]) {
+    for (const sd of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(0.72 * s, 0.05, -0.15);
-      const w = new THREE.Mesh(wingGeo, wingMat);
-      if (s > 0) w.scale.x = -1;
-      const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(shape.getPoints(40).map(p => new THREE.Vector3(p.x * (s > 0 ? -1 : 1), p.y, 0.2))), edgeMat);
-      // 羽の模様
-      const stripeMat = new THREE.MeshBasicMaterial({ color: 0xe9dcf7 });
-      for (const [x, y, r] of [[-3.2, 1.45, 0.5], [-2.1, -1.35, 0.42], [-1.4, 0.6, 0.3]]) {
-        const d = new THREE.Mesh(new THREE.CircleGeometry(r, 24), stripeMat);
-        d.position.set(x * (s > 0 ? -1 : 1), y, 0.19); w.add(d);
-      }
-      pivot.add(w); pivot.add(outline);
-      pivot.userData.side = s;
+      pivot.position.set(0.72 * sd, 0.05, -0.15);
+      const wing = buildWing();
+      if (sd > 0) wing.scale.x = -1;
+      pivot.add(wing);
+      pivot.userData.side = sd;
       bird.add(pivot); this.wings.push(pivot);
     }
     this.scene.add(bird);
@@ -287,7 +342,7 @@ export class Stage {
       g.add(glow, arc, label);
       g.userData = { ring: arc, glow, label, curve };
       this.scene.add(g); this.receptors.push(g);
-      const pts = [new THREE.Vector3(mid.x, g.position.y + mid.y + 0.6, 0.4), new THREE.Vector3(mid.x, g.position.y + mid.y + 15, 0.4 - 1.8)];
+      const pts = [new THREE.Vector3(mid.x, g.position.y + mid.y + 0.6, g.position.z), new THREE.Vector3(mid.x, g.position.y + mid.y + 15, g.position.z + 0.75)];
       const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), guideMat);
       line.computeLineDistances(); this.guides.add(line);
     }
@@ -384,6 +439,7 @@ export class Stage {
         o.scale.setScalar(pulse);
         continue;
       }
+      if (n.type === 'flap') d *= FLAP_SPEED;
       if (d > MAXD || d < -2.5) continue;
       if (n.type === 'flap') {
         const o = this.acquire('flap');
@@ -403,7 +459,7 @@ export class Stage {
         o.scale.setScalar(1);
       } else {
         o.lookAt(tmp.copy(this.camera.position));
-        o.scale.setScalar(1 + Math.min(Math.max(d, 0), 6) * 0.03);
+        o.scale.setScalar(1);
       }
     }
   }
@@ -497,7 +553,7 @@ export class Stage {
       const strong = fa > 0 && (this.flapSide == null || (this.flapSide === 4 ? s < 0 : s > 0)) ? 1 : 0.55;
       const flapAngle = Math.sin(fa * Math.PI * 2) * 0.55 * (fa > 0 ? strong : 0);
       w.rotation.z = s * (idle * 0.05 + flapAngle);
-      w.rotation.y = s * -0.12;
+      w.rotation.y = s * 0.12;
     }
     // まばたき
     const blink = (t % 4.2) < 0.12 ? 0.15 : 1;

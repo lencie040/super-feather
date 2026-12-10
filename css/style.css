@@ -99,7 +99,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .hud-score small { display: block; font-family: var(--font-en); font-size: 12px; letter-spacing: .1em; }
 .hud-score b { font-family: var(--font-en); font-size: 30px; font-weight: 600; }
 
-.judge { position: absolute; left: 50%; top: 74%; transform: translate(-50%, -50%); font-family: var(--font-en); font-weight: 700; font-size: 40px; letter-spacing: .04em; white-space: nowrap; opacity: 0; }
+.judge { position: absolute; left: 50%; top: 71%; transform: translate(-50%, -50%); font-family: var(--font-en); font-weight: 700; font-size: 40px; letter-spacing: .04em; white-space: nowrap; opacity: 0; }
 .judge.show { animation: judgePop .45s ease-out forwards; }
 @keyframes judgePop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1.35); } 25% { transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60%) scale(1); } }
 .t-pp, .judge.pp { background: var(--rainbow); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: rainbow 1s linear infinite; }
@@ -113,7 +113,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .judge .fs { display: block; text-align: center; font-size: 14px; letter-spacing: .1em; -webkit-text-fill-color: currentColor; }
 .judge .fs.fast { color: #6fb6f0; } .judge .fs.slow { color: #f08fae; }
 @keyframes rainbow { to { background-position: 200% 0; } }
-.combo { position: absolute; left: 50%; top: 52%; transform: translateX(-50%); font-family: var(--font-en); font-weight: 700; font-size: 40px; color: #fff; text-shadow: 0 3px 0 #f6a7c8, 0 6px 14px rgba(120, 90, 160, .35); text-align: center; line-height: 1; }
+.combo { position: absolute; left: 50%; top: 78%; transform: translateX(-50%); font-family: var(--font-en); font-weight: 700; font-size: 34px; color: #fff; text-shadow: 0 3px 0 #f6a7c8, 0 6px 14px rgba(120, 90, 160, .35); text-align: center; line-height: 1; }
 .combo small { display: block; font-size: 13px; letter-spacing: .3em; }
 .hud-charge { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(420px, 70vw); background: var(--card); border-radius: 18px; padding: 6px 14px 10px; box-shadow: 0 3px 0 var(--card-line); }
 .charge-label { font-family: var(--font-en); font-weight: 700; font-size: 13px; text-align: center; letter-spacing: .08em; }
