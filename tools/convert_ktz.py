@@ -4,7 +4,7 @@
 使い方:
   python3 tools/convert_ktz.py <ktzファイル> <曲ID> [--skip-course ura] [--audio audio2.mp3]
 
-songs/<曲ID>/ に音源と easy/normal/hard/expert.json を書き出し、songs/index.json を更新します。
+songs/<曲名>.feather（音源・譜面・曲情報をまとめたZIP）を書き出します。
 太鼓のリズムを元にした「それっぽい」譜面なので、細かい調整は今後の譜面メーカーで行ってください。
 """
 import argparse, json, os, shutil, sys, zipfile, math
@@ -251,6 +251,11 @@ def estimate(notes, diff):
     return int(max(lo, min(hi, round(lv)))), round(metric, 2)
 
 
+def safe_name(title):
+    import re
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', title).strip() or 'song'
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('ktz'); ap.add_argument('song_id')
@@ -291,17 +296,15 @@ def main():
         best = min(pool, key=lambda c: abs(math.log(c['n'] / (N * ratio))) - (0.15 if c['grid'] is None else 0))
         plan[diff] = (best['course'], best['grid'])
         prev = best['n']
-    out_dir = os.path.join(SONGS, a.song_id)
-    os.makedirs(out_dir, exist_ok=True)
     src_audio = a.audio or charts[plan['expert'][0]]['audio']
-    ext = os.path.splitext(src_audio)[1]
-    with z.open(src_audio) as fsrc, open(os.path.join(out_dir, 'audio' + ext), 'wb') as fdst:
-        shutil.copyfileobj(fsrc, fdst)
-
+    ext = os.path.splitext(src_audio)[1].lower()
     first_chart = charts[plan['expert'][0]]
     bpm = round(60000 / first_chart['reds'][0]['bl'], 1)
-    info = {'id': a.song_id, 'title': song['title'], 'artist': song.get('artist', ''),
-            'audio': 'audio' + ext, 'bpm': bpm, 'charts': {}}
+    timing = [{'t': round(r['t'], 2), 'bpm': round(60000 / r['bl'], 3), 'meter': r['meter']} for r in first_chart['reds']]
+    meta = {'format': 'super-feather', 'version': 1, 'id': a.song_id, 'title': song['title'],
+            'artist': song.get('artist', ''), 'audio': 'audio' + ext, 'cover': None, 'bpm': bpm,
+            'timing': timing, 'charts': {}}
+    chart_files = {}
     last_t = 0
     prev_lv = 0
     for diff in ('easy', 'normal', 'hard', 'expert'):
@@ -312,22 +315,22 @@ def main():
         lv, metric = estimate(notes, diff)
         lv = min(12, max(lv, prev_lv + 1)); prev_lv = lv
         last_t = max(last_t, notes[-1]['t'] if notes else 0)
-        timing = [{'t': round(r['t'], 2), 'bpm': round(60000 / r['bl'], 3), 'meter': r['meter']} for r in ch['reds']]
-        data = {'format': 'super-feather-chart', 'version': 1, 'song': a.song_id, 'difficulty': diff,
-                'level': lv, 'designer': 'auto (from 重ね太鼓 ' + src + ')', 'offset': 0,
-                'timing': timing, 'notes': notes}
-        with open(os.path.join(out_dir, diff + '.json'), 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+        designer = 'auto (重ね太鼓 ' + src + ' から変換)'
+        chart_files[diff] = {'format': 'super-feather-chart', 'version': 1, 'difficulty': diff,
+                             'level': lv, 'designer': designer, 'offset': 0, 'notes': notes}
+        meta['charts'][diff] = {'file': f'charts/{diff}.json', 'level': lv, 'notes': len(notes), 'designer': designer}
         counts = {k: sum(1 for n in notes if n['type'] == k) for k in ('tap', 'drag', 'long', 'flap')}
-        info['charts'][diff] = {'file': diff + '.json', 'level': lv, 'notes': len(notes)}
         print(f'  {diff:7s} src={src:6s} grid={grid} lv={lv:2d} metric={metric} {counts}')
     prev = ch['preview']
-    info['preview'] = prev if prev and prev > 0 else int(last_t * 0.35)
-    idx_path = os.path.join(SONGS, 'index.json')
-    idx = json.load(open(idx_path, encoding='utf-8')) if os.path.exists(idx_path) else {'songs': []}
-    idx['songs'] = [s for s in idx['songs'] if s['id'] != a.song_id] + [info]
-    with open(idx_path, 'w', encoding='utf-8') as f:
-        json.dump(idx, f, ensure_ascii=False, indent=1)
+    meta['preview'] = prev if prev and prev > 0 else int(last_t * 0.35)
+    os.makedirs(SONGS, exist_ok=True)
+    out = os.path.join(SONGS, safe_name(song['title']) + '.feather')
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zo:
+        zo.writestr('song.json', json.dumps(meta, ensure_ascii=False, indent=1))
+        zo.writestr(meta['audio'], z.read(src_audio), compress_type=zipfile.ZIP_STORED)
+        for diff, data in chart_files.items():
+            zo.writestr(f'charts/{diff}.json', json.dumps(data, ensure_ascii=False, separators=(',', ':')))
+    print('->', os.path.relpath(out, ROOT))
     print('ok', a.song_id, song['title'])
 
 

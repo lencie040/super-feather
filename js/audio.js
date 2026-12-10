@@ -61,13 +61,15 @@ export class AudioEngine {
 
   // ---------- 本番の再生 ----------
   // leadMs 後に曲の 0ms が鳴るように予約する
-  startMusic(buf, leadMs) {
+  // fromMs を指定すると曲の途中から（譜面メーカーのテストプレイ用）
+  startMusic(buf, leadMs, fromMs = 0) {
     this.stopMusic();
     const ctx = this.ensure();
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(this.musicGain);
-    const when = ctx.currentTime + leadMs / 1000;
-    src.start(when);
-    this.music = { src, when };
+    const start = ctx.currentTime + leadMs / 1000;
+    src.start(start, Math.max(0, fromMs / 1000));
+    // when は「曲の 0ms が鳴るはずの時刻」
+    this.music = { src, when: start - fromMs / 1000 };
     this.syncClock(true);
     return src;
   }

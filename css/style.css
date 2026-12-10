@@ -49,6 +49,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chip { border: 0; background: var(--card); padding: 8px 16px; border-radius: 999px; font-weight: 700; font-size: 14px; box-shadow: 0 3px 0 var(--card-line); }
 .chip:hover { background: #fff; }
 .chip.file { cursor: pointer; }
+a.chip { text-decoration: none; color: inherit; }
+.chip.danger { color: #d0567f; font-size: 12px; padding: 5px 12px; }
+.jacket.has-cover { background-size: cover !important; background-position: center !important; }
+.jacket.has-cover span { display: none; }
 .sel-body { flex: 1; display: grid; grid-template-columns: minmax(280px, 420px) 1fr; gap: 24px; min-height: 0; }
 .song-list { list-style: none; margin: 0; padding: 6px 8px 40px 4px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; }
 .song-item { background: var(--card); border-radius: 18px; padding: 12px 16px; cursor: pointer; box-shadow: 0 4px 0 var(--card-line); transition: transform .12s, background .12s; position: relative; }

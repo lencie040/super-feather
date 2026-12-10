@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>譜面メーカー - Super Feather</title>
+<meta name="description" content="Super Feather の譜面を作って .feather ファイルに書き出す譜面メーカー。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M50 6C30 8 14 24 12 46l-4 12 6-6c22-2 36-18 38-40z' fill='%23ffd0e4' stroke='%23e38fb5' stroke-width='3'/%3E%3Cpath d='M14 50L44 16' stroke='%23e38fb5' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/editor.css?v=3">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html" title="ゲームへ戻る"><span>Super Feather</span> 譜面メーカー</a>
+  <div class="top-btns">
+    <button id="b-new">新規</button>
+    <label class="btn">.feather を開く<input type="file" id="f-open" accept=".feather" hidden></label>
+    <button id="b-open-pub">公開曲から開く</button>
+    <button id="b-export" class="accent">.feather を書き出す</button>
+    <span class="sep"></span>
+    <button id="b-test-start" class="play">▶ 最初からテスト</button>
+    <button id="b-test-cursor" class="play">▶ カーソルからテスト</button>
+    <span class="sep"></span>
+    <button id="b-help">？使い方</button>
+    <a class="btn" href="index.html">ゲームへ</a>
+  </div>
+</header>
+
+<div class="main">
+  <aside class="side">
+    <section class="panel">
+      <h3>曲の情報</h3>
+      <div class="cover-row">
+        <div class="cover" id="cover"><span>ジャケット<br>なし</span></div>
+        <div class="cover-btns">
+          <label class="btn small">画像を選ぶ<input type="file" id="f-cover" accept="image/*" hidden></label>
+          <button class="small" id="b-cover-remove">外す</button>
+        </div>
+      </div>
+      <label class="field">曲名<input id="i-title" maxlength="80"></label>
+      <label class="field">作曲者<input id="i-artist" maxlength="80"></label>
+      <div class="field">音源 <span id="audio-name" class="mono">-</span>
+        <label class="btn small">差し替える<input type="file" id="f-audio" accept="audio/*,.mp3,.ogg,.wav,.m4a" hidden></label></div>
+      <div class="field inline">試聴位置 <b id="preview-time" class="mono">0:00.000</b><button class="small" id="b-preview-here">カーソル位置にする</button></div>
+      <p class="tiny">曲ID: <span id="song-id" class="mono">-</span>（記録はこのIDで保存されます）</p>
+    </section>
+
+    <section class="panel">
+      <h3>タイミング（BPM）</h3>
+      <div class="timing-list" id="timing-list"></div>
+      <div class="grid2">
+        <label class="field">時刻(ms)<input type="number" id="i-tp-t" step="1"></label>
+        <label class="field">BPM<input type="number" id="i-tp-bpm" step="0.001" min="10" max="999"></label>
+        <label class="field">拍子<input type="number" id="i-tp-meter" step="1" min="1" max="16"></label>
+        <div class="field btns"><button class="small" id="b-tp-apply">反映</button><button class="small" id="b-tp-cursor">← カーソル</button></div>
+      </div>
+      <div class="row-btns">
+        <button class="small" id="b-tp-add">カーソル位置に追加</button>
+        <button class="small" id="b-tp-del">選んだ点を削除</button>
+      </div>
+      <div class="tapbpm">
+        <button id="b-tap">タップしてBPM計測</button>
+        <span id="tap-result" class="mono">-</span>
+        <button class="small" id="b-tap-apply" disabled>選んだ点に使う</button>
+      </div>
+      <p class="tiny">最初の点の時刻＝1小節目の頭。ノーツは時刻で保存されるので、BPMを変えてもノーツは動きません。</p>
+    </section>
+
+    <section class="panel">
+      <h3>この難易度</h3>
+      <div class="field inline">レベル
+        <select id="i-level-mode"><option value="auto">自動</option><option value="manual">手動</option></select>
+        <input type="number" id="i-level" min="1" max="20" step="1">
+        <span class="tiny">推定 <b id="level-est">-</b></span>
+      </div>
+      <label class="field">譜面作者<input id="i-designer" maxlength="40"></label>
+      <div class="field inline">
+        <select id="i-copy-from"></select>
+        <button class="small" id="b-copy-from">の譜面で置き換え</button>
+      </div>
+      <button class="small danger" id="b-clear-chart">この難易度のノーツを全部消す</button>
+    </section>
+
+    <section class="panel">
+      <h3>統計</h3>
+      <div class="stats" id="stats"></div>
+      <ul class="warns" id="warns"></ul>
+    </section>
+  </aside>
+
+  <section class="work">
+    <div class="toolbar">
+      <div class="group tools" id="tools">
+        <button data-tool="select" title="選択・移動 (1)"><i>1</i>選択</button>
+        <button data-tool="tap" title="タップ (2)"><i>2</i><b class="sw tap"></b>タップ</button>
+        <button data-tool="long" title="ロング (3)"><i>3</i><b class="sw long"></b>ロング</button>
+        <button data-tool="drag" title="ドラッグ (4)"><i>4</i><b class="sw drag"></b>ドラッグ</button>
+        <button data-tool="erase" title="消しゴム (5)"><i>5</i>消しゴム</button>
+      </div>
+      <label class="group">スナップ
+        <select id="i-snap">
+          <option value="4">4分</option><option value="8">8分</option><option value="12">12分</option><option value="16">16分</option>
+          <option value="24">24分</option><option value="32">32分</option><option value="48">48分</option><option value="64">64分</option><option value="0">なし</option>
+        </select>
+      </label>
+      <label class="group">ズーム<input type="range" id="i-zoom" min="0" max="100"></label>
+      <label class="group">速さ
+        <select id="i-rate"><option value="1">1倍</option><option value="0.75">0.75倍</option><option value="0.5">0.5倍</option><option value="0.25">0.25倍</option></select>
+      </label>
+      <label class="group chk"><input type="checkbox" id="i-metro">メトロノーム</label>
+      <label class="group chk"><input type="checkbox" id="i-hits" checked>ノーツ音</label>
+      <label class="group chk rec"><input type="checkbox" id="i-rec">リアルタイム入力</label>
+      <div class="group">
+        <button id="b-undo" title="元に戻す (Ctrl+Z)">↶</button>
+        <button id="b-redo" title="やり直し (Ctrl+Y)">↷</button>
+        <button id="b-mirror" title="選んだノーツを左右反転 (M)">左右反転</button>
+        <button id="b-delete" title="選んだノーツを削除 (Delete)">削除</button>
+      </div>
+    </div>
+    <div class="diffs" id="diffs"></div>
+    <div class="tl-wrap" id="tl-wrap">
+      <canvas id="tl"></canvas>
+      <div class="hover-info" id="hover-info"></div>
+    </div>
+    <div class="transport">
+      <button id="b-play" class="playbtn" title="再生 / 停止 (Space)">▶</button>
+      <span class="time mono" id="time">0:00.000</span>
+      <span class="mono tiny" id="measure">1小節</span>
+      <canvas id="ov" title="クリック・ドラッグで移動"></canvas>
+      <label class="vol">曲<input type="range" id="i-vol-music" min="0" max="100"></label>
+      <label class="vol">音<input type="range" id="i-vol-se" min="0" max="100"></label>
+    </div>
+    <div class="status" id="status">準備中…</div>
+  </section>
+</div>
+
+<!-- 最初の画面 -->
+<div class="modal" id="m-start">
+  <div class="card">
+    <h2>譜面メーカー</h2>
+    <p>音源から新しく作るか、.feather ファイルを開いてください。</p>
+    <div class="start-btns">
+      <label class="big">🎵 音源から新しく作る<input type="file" id="f-new-audio" accept="audio/*,.mp3,.ogg,.wav,.m4a" hidden></label>
+      <label class="big">📂 .feather を開く<input type="file" id="f-open2" accept=".feather" hidden></label>
+      <button class="big" id="b-open-pub2">🪶 公開中の曲を編集する</button>
+      <button class="big" id="b-restore" hidden>💾 下書きの続きから</button>
+    </div>
+    <button class="close" data-close>とじる</button>
+  </div>
+</div>
+
+<div class="modal" id="m-pub">
+  <div class="card">
+    <h2>公開中の曲から開く</h2>
+    <ul class="pub-list" id="pub-list"><li>読み込み中…</li></ul>
+    <button class="close" data-close>とじる</button>
+  </div>
+</div>
+
+<div class="modal" id="m-help">
+  <div class="card wide">
+    <h2>使い方</h2>
+    <div class="help">
+      <h4>置き方</h4>
+      <ul>
+        <li>上から <b>D F G H J K</b> の段。キーボードの並びと同じです。D/F/J/K が羽、<b>G/H ははばたき（水色）</b>専用の段です。</li>
+        <li><b>タップ(2)</b> クリックで置く。G/H の段ではどの道具でも「はばたき」になります。</li>
+        <li><b>ロング(3)</b> 始点から終点までドラッグ。<b>ドラッグ(4)</b> クリックで1個、横にドラッグするとスナップ間隔で並べます。</li>
+        <li><b>選択(1)</b> クリックで選択（Shift で追加）、空いた所をドラッグで範囲選択。選んだノーツはドラッグで移動、ロングの終点はつまんで長さを変えられます。</li>
+        <li><b>右クリック</b> または <b>消しゴム(5)</b> で削除。</li>
+        <li><b>リアルタイム入力</b> をオンにして再生中に D F G H J K を押すと、スナップに合わせてノーツが置かれます（ロングの道具なら押した長さのロング）。</li>
+      </ul>
+      <h4>キー</h4>
+      <ul class="keys">
+        <li><kbd>Space</kbd> 再生 / 停止</li>
+        <li><kbd>← →</kbd> カーソルをスナップ分動かす（Shift で1小節）</li>
+        <li><kbd>Home</kbd> <kbd>End</kbd> 曲の最初 / 最後</li>
+        <li><kbd>1</kbd>〜<kbd>5</kbd> 道具 ／ <kbd>Shift</kbd>+<kbd>1</kbd>〜<kbd>8</kbd> スナップ（4,8,12,16,24,32,48,64分）</li>
+        <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd> 元に戻す / やり直し</li>
+        <li><kbd>Ctrl</kbd>+<kbd>A</kbd> <kbd>C</kbd> <kbd>X</kbd> <kbd>V</kbd> 全選択・コピー・切り取り・カーソル位置に貼り付け（難易度をまたいで使えます）</li>
+        <li><kbd>Delete</kbd> 削除 ／ <kbd>M</kbd> 左右反転 ／ <kbd>Esc</kbd> 選択解除</li>
+        <li><kbd>Ctrl</kbd>+ホイール または <kbd>+</kbd> <kbd>-</kbd> ズーム ／ ホイールで左右に移動</li>
+        <li><kbd>Ctrl</kbd>+<kbd>Enter</kbd> カーソルからテスト ／ <kbd>Ctrl</kbd>+<kbd>S</kbd> 下書き保存</li>
+      </ul>
+      <h4>保存と公開</h4>
+      <ul>
+        <li>編集内容はこのブラウザに自動で下書き保存されます。</li>
+        <li>「.feather を書き出す」で曲ファイルができます。ゲームの「.feather を読み込む」でマイ譜面として遊べます。</li>
+        <li>みんなに公開するには、書き出した .feather をリポジトリの <code>songs/</code> に置いてコミットするだけです（サブフォルダも可）。</li>
+      </ul>
+    </div>
+    <button class="close" data-close>とじる</button>
+  </div>
+</div>
+
+<div class="loading" id="loading" hidden><div class="spinner"></div><p id="loading-msg">よみこみ中…</p></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script type="module" src="js/editor.js?v=3"></script>
+</body>
+</html>

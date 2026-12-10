@@ -1,6 +1,7 @@
-import { Stage, FLAP_SPEED } from './scene.js?v=2';
-import { AudioEngine } from './audio.js?v=2';
-import { Play, readChart, rankOf, DIFFS, JUDGES, MISS, CLEAR_RATE } from './game.js?v=2';
+import { Stage, FLAP_SPEED } from './scene.js?v=3';
+import { AudioEngine } from './audio.js?v=3';
+import { Play, readChart, rankOf, DIFFS, JUDGES, MISS, CLEAR_RATE } from './game.js?v=3';
+import { listPublished, listLocalPackages, loadLocalPackage, saveLocalPackage, removeLocalPackage, readPackage, encodePath, summary, idb } from './package.js?v=3';
 
 const $ = (s) => document.querySelector(s);
 const KEYMAP = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3, KeyG: 4, KeyH: 5 };
@@ -41,15 +42,37 @@ function toast(msg) {
 const loading = (on) => { $('#loading').hidden = !on; };
 
 // ---------- 曲一覧 ----------
+// 公開曲（songs/ の .feather）と、このブラウザに読み込んだ .feather（マイ譜面）を並べる
 async function loadSongs() {
-  const res = await fetch('songs/index.json', { cache: 'no-cache' });
-  const idx = await res.json();
-  songs = idx.songs.map(s => ({ ...s, base: 'songs/' + s.id + '/' }));
+  const [pub, local] = await Promise.all([listPublished().catch(e => { console.warn(e); return []; }), listLocalPackages().catch(() => [])]);
   const avg = s => DIFFS.reduce((a, d) => a + (s.charts[d]?.level || 0), 0);
-  songs.sort((a, b) => avg(a) - avg(b));
+  pub.sort((a, b) => avg(a) - avg(b));
+  local.sort((a, b) => a.title.localeCompare(b.title, 'ja'));
+  songs = [...pub, ...local];
   const last = store.get('song', null);
   const i = songs.findIndex(s => s.id === last);
-  if (i >= 0) selSong = i;
+  selSong = i >= 0 ? i : 0;
+}
+
+// 曲のパッケージ（音源・譜面・ジャケット）を必要になったときに取ってくる
+async function getPackage(s) {
+  if (s.pkgCache) return s.pkgCache;
+  if (!s.pkgPromise) {
+    s.pkgPromise = (async () => {
+      let pkg;
+      if (s.source === 'local') pkg = await loadLocalPackage(s.key);
+      else { const r = await fetch(encodePath(s.path)); if (!r.ok) throw new Error(r.status + ' ' + s.path); pkg = await readPackage(await r.arrayBuffer()); }
+      s.pkgCache = pkg;
+      return pkg;
+    })();
+    s.pkgPromise.catch(() => { s.pkgPromise = null; });
+  }
+  return s.pkgPromise;
+}
+function coverUrl(pkg) {
+  if (!pkg?.coverBlob) return null;
+  if (!pkg.coverUrl) pkg.coverUrl = URL.createObjectURL(pkg.coverBlob);
+  return pkg.coverUrl;
 }
 
 function best(songId, diff) { return store.get(`best:${songId}:${diff}`, null); }
@@ -71,7 +94,7 @@ function renderList() {
     const m = markOf(best(s.id, selDiff));
     li.innerHTML = `<div class="t"></div><div class="a"></div><div class="lv">${lv}</div>${m ? `<span class="crown">${m}</span>` : ''}`;
     li.querySelector('.t').textContent = s.title;
-    li.querySelector('.a').textContent = s.artist + (s.custom ? '（読み込み譜面）' : '');
+    li.querySelector('.a').textContent = s.artist + (s.source === 'local' ? '　♡マイ譜面' : '');
     li.addEventListener('click', () => { if (selSong === i) startGame(); else selectSong(i); });
     ul.appendChild(li);
   });
@@ -89,6 +112,10 @@ function renderDetail() {
   const h = hueOf(s.id);
   $('#d-jacket').style.background = `linear-gradient(135deg, hsl(${h} 90% 84%), hsl(${(h + 60) % 360} 85% 82%))`;
   $('#d-jacket-ch').textContent = [...s.title][0];
+  const cu = coverUrl(s.pkgCache);
+  if (cu) $('#d-jacket').style.backgroundImage = `url("${cu}")`;
+  $('#d-jacket').classList.toggle('has-cover', !!cu);
+  $('#btn-remove-local').hidden = s.source !== 'local';
   const box = $('#d-diffs'); box.innerHTML = '';
   for (const d of DIFFS) {
     const c = s.charts[d];
@@ -112,9 +139,12 @@ async function playPreview() {
   const s = songs[selSong]; if (!s) return;
   const tok = ++previewToken;
   try {
-    const buf = await audio.load(s.audioBlob ? null : s.base + s.audio, s.audioBlob);
+    const pkg = await getPackage(s);
+    if (tok !== previewToken) return;
+    if (songs[selSong] === s) renderDetail();
+    const buf = await audio.load(null, pkg.audioBlob);
     if (tok === previewToken && screen === 'select') audio.playPreview(buf, s.preview || 0);
-  } catch (e) { console.warn(e); }
+  } catch (e) { console.warn(e); if (tok === previewToken) toast('曲を読み込めませんでした'); }
 }
 
 function selectSong(i) {
@@ -141,11 +171,15 @@ async function startGame() {
   audio.stopPreview(); previewToken++;
   loading(true);
   let notes, buf;
+  const from = s.source === 'test' ? (testPlay?.from || 0) : 0;
   try {
-    const chartJson = s.charts[selDiff].data || await (await fetch(s.base + s.charts[selDiff].file, { cache: 'no-cache' })).json();
+    const pkg = await getPackage(s);
+    const chartJson = pkg.charts[selDiff];
+    if (!chartJson) throw new Error('譜面がありません');
     notes = readChart(chartJson);
     if (chartJson.offset) notes.forEach(n => { n.t += chartJson.offset; if (n.end) n.end += chartJson.offset; });
-    buf = await audio.load(s.audioBlob ? null : s.base + s.audio, s.audioBlob);
+    if (from > 0) notes = notes.filter(n => n.t >= from - 20).map((n, i) => ({ ...n, id: i }));
+    buf = await audio.load(null, pkg.audioBlob);
   } catch (e) {
     loading(false); toast('読み込みに失敗しました: ' + e.message); return;
   }
@@ -158,7 +192,7 @@ async function startGame() {
     speed: settings.speed * 0.0021,
     offset: settings.offset,
     endTime: Math.max(buf.duration * 1000, notes.reduce((m, n) => Math.max(m, n.end || n.t), 0) + 1500) + 400,
-    paused: false, over: false, drawFrom: 0,
+    paused: false, over: false, drawFrom: 0, from,
   };
   g.play = new Play(notes, {
     auto,
@@ -179,7 +213,7 @@ async function startGame() {
   $('#judge').className = 'judge'; $('#combo').innerHTML = '';
   show('hud');
   stage.reset(); stage.playing = true; stage.setGameplayVisible(true);
-  audio.startMusic(buf, LEAD_MS);
+  audio.startMusic(buf, LEAD_MS, from);
   g.lastSync = performance.now();
   updateHud(g, true);
 }
@@ -251,7 +285,7 @@ function frame(ts) {
     updateHud(g);
     const cd = $('#countdown');
     const firstT = g.notes.length ? g.notes[0].t : 0;
-    if (now < Math.min(0, firstT - 300)) cd.textContent = now < -1400 ? 'READY' : 'GO!';
+    if (now < Math.min(g.from, firstT - 300)) cd.textContent = now < g.from - 1400 ? 'READY' : 'GO!';
     else if (cd.textContent) cd.textContent = '';
     if (now > g.endTime) finishGame(g);
   }
@@ -281,7 +315,7 @@ function finishGame(g) {
   $('#r-dist').textContent = `${(p.distance / 10).toFixed(1)} m（${(dist * 100).toFixed(1)}%）`;
   $('#r-fs').textContent = `${p.fast} / ${p.slow}`;
   let isNew = false;
-  if (!g.auto && !g.song.custom) {
+  if (!g.auto && g.song.source !== 'test') {
     const key = `best:${g.song.id}:${g.diff}`;
     const old = store.get(key, null);
     isNew = !old || score > old.score;
@@ -296,8 +330,10 @@ function finishGame(g) {
   if (clear) stage.flap(200, null);
 }
 
+function backToEditor() { location.href = 'editor.html?resume=1'; }
 function quitGame() {
   if (game) { game.over = true; }
+  if (testPlay) { audio.stopMusic(); backToEditor(); return; }
   audio.stopMusic();
   audio.resume();
   closeModal('pause');
@@ -359,7 +395,7 @@ window.addEventListener('keydown', (e) => {
     else if (e.code === 'Escape') { audio.stopPreview(); show('title'); }
   } else if (screen === 'result') {
     if (e.code === 'KeyR') startGame();
-    else if (e.code === 'Enter' || e.code === 'Escape') enterSelect();
+    else if (e.code === 'Enter' || e.code === 'Escape') { if (testPlay) backToEditor(); else enterSelect(); }
   }
 });
 window.addEventListener('keyup', (e) => {
@@ -383,6 +419,7 @@ window.addEventListener('blur', () => {
 // ---------- ボタン ----------
 async function begin() {
   audio.ensure();
+  if (isTest) { startTestPlay().catch(e => toast('テストプレイを開始できません: ' + e.message)); return; }
   audio.se('select');
   if (!songs.length) { loading(true); try { await loadSongs(); } catch (e) { toast('曲一覧を読み込めませんでした'); } loading(false); }
   enterSelect();
@@ -393,7 +430,7 @@ $('#btn-title').addEventListener('click', () => { audio.stopPreview(); show('tit
 $('#btn-howto').addEventListener('click', () => openModal('howto'));
 $('#btn-settings').addEventListener('click', () => openModal('settings'));
 $('#btn-retry').addEventListener('click', startGame);
-$('#btn-back').addEventListener('click', enterSelect);
+$('#btn-back').addEventListener('click', () => testPlay ? backToEditor() : enterSelect());
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => closeModal(b.closest('.modal').id));
 for (const m of document.querySelectorAll('.modal')) m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'pause') closeModal(m.id); });
 for (const b of document.querySelectorAll('#pause [data-act]')) {
@@ -418,38 +455,57 @@ bindRange('se', 'se', v => v, () => { audio.seVol = settings.se / 100; audio.app
 $('#s-auto').checked = settings.auto;
 $('#s-auto').addEventListener('change', () => { settings.auto = $('#s-auto').checked; store.set('settings', settings); });
 
-// ---------- 自作譜面の読み込み（今後の譜面メーカー用） ----------
+// ---------- .feather の読み込み（マイ譜面としてブラウザに保存） ----------
 $('#file-chart').addEventListener('change', async (e) => {
   const files = [...e.target.files]; e.target.value = '';
-  const jsons = files.filter(f => /\.json$/i.test(f.name));
-  const audioFile = files.find(f => /\.(mp3|ogg|wav|m4a)$/i.test(f.name));
-  if (!jsons.length) { toast('譜面（.json）を選んでください'); return; }
-  try {
-    const charts = {};
-    let songRef = null, meta = {};
-    for (const f of jsons) {
-      const j = JSON.parse(await f.text());
-      readChart(j);
-      const d = DIFFS.includes(j.difficulty) ? j.difficulty : 'normal';
-      charts[d] = { level: j.level || 1, data: j, notes: j.notes.length };
-      songRef = songRef || songs.find(s => s.id === j.song && !s.custom);
-      meta = { title: j.title || meta.title, artist: j.artist || meta.artist, bpm: j.timing?.[0]?.bpm || meta.bpm };
-    }
-    if (!songRef && !audioFile) { toast('曲の音源ファイルもいっしょに選んでください'); return; }
-    const entry = {
-      id: 'custom-' + Date.now(), custom: true,
-      title: (meta.title || songRef?.title || jsons[0].name.replace(/\.json$/i, '')),
-      artist: meta.artist || songRef?.artist || '', bpm: Math.round(meta.bpm || songRef?.bpm || 120),
-      charts, preview: songRef?.preview || 0,
-      base: songRef?.base || '', audio: songRef?.audio || '', audioBlob: audioFile && !songRef ? audioFile : (audioFile || null),
-    };
-    if (audioFile) entry.audioBlob = audioFile;
-    songs.unshift(entry);
-    selSong = 0; selDiff = Object.keys(charts)[0];
-    renderList(); renderDetail(); playPreview();
-    toast('譜面を読み込みました');
-  } catch (err) { toast('譜面を読み込めませんでした: ' + err.message); }
+  if (!files.length) return;
+  loading(true);
+  let lastId = null, ok = 0;
+  for (const f of files) {
+    try { const pkg = await saveLocalPackage(f); lastId = pkg.meta.id; ok++; }
+    catch (err) { toast(`${f.name} を読み込めませんでした: ${err.message}`); }
+  }
+  if (ok) {
+    await reloadList(lastId, 'local');
+    toast(`${ok} 曲をマイ譜面に追加しました`);
+  }
+  loading(false);
 });
+async function reloadList(id, source) {
+  await loadSongs();
+  const i = songs.findIndex(s => s.id === id && (!source || s.source === source));
+  if (i >= 0) selSong = i;
+  renderList(); renderDetail(); playPreview();
+}
+$('#btn-remove-local').addEventListener('click', async () => {
+  const s = songs[selSong];
+  if (!s || s.source !== 'local') return;
+  if (!confirm(`「${s.title}」をこのブラウザのマイ譜面から削除しますか？（記録は残ります）`)) return;
+  await removeLocalPackage(s.key);
+  audio.stopPreview();
+  await reloadList(null);
+  toast('削除しました');
+});
+
+// ---------- 譜面メーカーからのテストプレイ ----------
+let testPlay = null;
+const isTest = new URLSearchParams(location.search).has('test');
+async function startTestPlay() {
+  const t = await idb.get('testplay');
+  if (!t) { location.href = 'editor.html'; return; }
+  const pkg = await readPackage(t.blob);
+  testPlay = { from: t.from || 0 };
+  const entry = { ...summary(pkg.meta), source: 'test', pkgCache: pkg };
+  songs = [entry]; selSong = 0; selDiff = t.diff;
+  await startGame();
+}
+if (isTest) {
+  // ブラウザは操作があるまで音を鳴らせないので、クリックか Enter で始める
+  $('#btn-start').textContent = 'テストプレイ開始（クリック / Enter）';
+  $('#pc-note').textContent = 'Esc でポーズ →「譜面メーカーへ」で戻ります';
+  $('[data-act="quit"]').innerHTML = '譜面メーカーへ <small>Q</small>';
+  $('#btn-back').innerHTML = '譜面メーカーへ <small>Enter</small>';
+}
 
 if (matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches) {
   $('#pc-note').textContent = 'このゲームはPCブラウザ（キーボード）専用です。スマホでは正しく遊べません。';
